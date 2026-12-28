@@ -31,7 +31,7 @@ Reply in the user's language.
 
 `python3 scripts/server.py FOLDER [--port 8080] [--no-password]`
 
-- A 6-digit password is created on first run. Keep it on; only use `--no-password` if the user asks, after saying that anyone on the network could then see the photos.
+- An 8-digit password is created on first run. Keep it on; only use `--no-password` if the user asks, after saying that anyone on the network could then see the photos.
 - Thumbnails, converted videos and the password are stored in `~/.photo-album/`, never inside the photo folder. Deleting that folder resets everything.
 
 ## Troubleshooting

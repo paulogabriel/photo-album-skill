@@ -8,10 +8,10 @@ python=$(command -v python3)
 out="${2:-$HOME/Desktop}/Photo Album.command"
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 {
-  echo '#!/bin/sh'
-  echo "PATH=$(quote "$PATH"); export PATH"
-  echo "# caffeinate keeps the Mac awake while the album is running"
-  echo "exec caffeinate -is $(quote "$python") $(quote "$server") $(quote "$folder")"
+  printf '%s\n' '#!/bin/sh' \
+    "PATH=$(quote "$PATH"); export PATH" \
+    "# caffeinate keeps the Mac awake while the album is running" \
+    "exec caffeinate -is $(quote "$python") $(quote "$server") $(quote "$folder")"
 } > "$out"
 chmod +x "$out"
 echo "Created: $out"

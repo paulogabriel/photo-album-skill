@@ -15,8 +15,8 @@ import sys
 import tempfile
 import threading
 import time
+import warnings
 from http import HTTPStatus
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -29,6 +29,13 @@ ASSETS = SKILL / "assets"
 ROOT = DATA = CACHE = PASSWORD_FILE = None
 PORT = 8080
 
+# o conteúdo decide o formato, não a extensão: limita o que os leitores podem abrir
+IMAGE_FORMATS = ["JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "PSD", "MPO"]
+SAFE_INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
+              "mov,mp4,m4a,3gp,3g2,mj2,avi,matroska,webm,mpeg,mpegts,mpegvideo,m4v"]
+# refuse images above 150 megapixels, which would take gigabytes of memory to decode
+Image.MAX_IMAGE_PIXELS = 75_000_000
+warnings.filterwarnings("ignore", category=Image.DecompressionBombWarning)
 PHOTOS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 RAW = {".cr2", ".psd", ".psb", ".heic", ".tif", ".tiff"}  # converted to JPEG
 VIDEOS = {".mp4", ".mov", ".m4v", ".webm", ".avi", ".mpg", ".mpeg", ".3gp"}
@@ -41,19 +48,24 @@ WORKERS = threading.Semaphore(max(2, (os.cpu_count() or 4) // 2))
 PASSWORD = TOKEN = ""
 
 
-def load_password():
-    if not PASSWORD_FILE.exists():
-        PASSWORD_FILE.write_text(f"{secrets.randbelow(10**6):06d}\n")
-        PASSWORD_FILE.chmod(0o600)
-    return PASSWORD_FILE.read_text().strip()
+def secret_file(path, make):
+    """Lê um segredo, criando-o já protegido (só o dono lê). Arquivo vazio é recriado."""
+    if not path.exists() or not path.read_bytes().strip():
+        path.unlink(missing_ok=True)
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(make() + "\n")
+    return path.read_text().strip()
 
 
 def configure(folder, port, password=True):
-    """Sets up the photo folder, the data directory and the password."""
+    """Prepara a pasta de fotos, o diretório de dados e a senha."""
     global ROOT, DATA, CACHE, PASSWORD_FILE, PASSWORD, TOKEN, PORT, VIDEO_CACHE
     ROOT = Path(folder).expanduser().resolve()
     if not ROOT.is_dir():
         raise SystemExit(f"Folder not found: {ROOT}")
+    user = Path.home().resolve()
+    if ROOT == user or ROOT in user.parents:
+        raise SystemExit("Choose a folder that only has photos, not your home folder or a whole disk.")
     PORT = port
     home = Path(os.environ.get("ALBUM_DATA", "~/.photo-album")).expanduser().resolve()
     DATA = home / hashlib.sha1(str(ROOT).encode()).hexdigest()[:12]
@@ -61,14 +73,47 @@ def configure(folder, port, password=True):
     VIDEO_CACHE = CACHE / "videos"
     CACHE.mkdir(parents=True, exist_ok=True)
     home.chmod(0o700)
+    DATA.chmod(0o700)
     PASSWORD_FILE = DATA / "password.txt"
-    PASSWORD = load_password() if password else ""
-    TOKEN = hmac.new(PASSWORD.encode(), b"album", hashlib.sha256).hexdigest()
+    PASSWORD = secret_file(PASSWORD_FILE, lambda: f"{secrets.randbelow(10**8):08d}") if password else ""
+    # o cookie usa uma chave aleatória: não dá para calculá-lo a partir da senha
+    key = secret_file(DATA / "session.key", lambda: secrets.token_hex(32))
+    TOKEN = hmac.new(bytes.fromhex(key), PASSWORD.encode(), hashlib.sha256).hexdigest()
+
+
+class Guard:
+    """Limita as tentativas de senha, sem segurar conexões abertas."""
+    WINDOW, PER_DEVICE, TOTAL = 15 * 60, 5, 30
+
+    def __init__(self):
+        self.failures = []  # (instante, endereço)
+        self.lock = threading.Lock()
+
+    def attempt(self, address, correct):
+        """Devolve "ok", "wrong" ou "blocked". Bloqueado, nem a senha certa entra."""
+        with self.lock:
+            now = time.monotonic()
+            self.failures = [f for f in self.failures if now - f[0] < self.WINDOW]
+            mine = sum(1 for f in self.failures if f[1] == address)
+            if mine >= self.PER_DEVICE or len(self.failures) >= self.TOTAL:
+                return "blocked"
+            if correct:
+                self.failures = [f for f in self.failures if f[1] != address]
+                return "ok"
+            self.failures.append((now, address))
+            print(f"Wrong password from {address}", flush=True)
+            return "wrong"
+
+
+GUARD = Guard()
 
 
 def hidden(path):
     """True for what is never served: outside the folder, hidden files, the skill and its data."""
-    real = path.resolve()  # links pointing outside the folder are not followed
+    try:
+        real = path.resolve(strict=True)  # broken or looping links are skipped
+    except (OSError, RuntimeError):
+        return True
     if real != ROOT and ROOT not in real.parents:
         return True
     if any(x.startswith(".") for x in real.relative_to(ROOT).parts):
@@ -108,7 +153,7 @@ def photo_date(path):
     """Date the photo was taken: EXIF first, then the file name."""
     if path.suffix.lower() in PHOTOS:
         try:
-            with Image.open(path) as im:
+            with Image.open(path, formats=IMAGE_FORMATS) as im:
                 exif = im.getexif()
                 value = exif.get_ifd(0x8769).get(36867) or exif.get(306)
             date = date_from_name(str(value or "")[:10].replace(":", "-"))
@@ -129,7 +174,7 @@ def file_info(path, details=False):
                 created=int(getattr(stat, "st_birthtime", stat.st_mtime)))
     if path.suffix.lower() in PHOTOS:
         try:
-            with Image.open(path) as im:
+            with Image.open(path, formats=IMAGE_FORMATS) as im:
                 width, height = im.size
                 if im.getexif().get(274) in (5, 6, 7, 8):  # portrait photo
                     width, height = height, width
@@ -191,7 +236,7 @@ def make_jpeg(src, size_name):
         if src.suffix.lower() in VIDEOS:
             source = Path(tmp) / "frame.jpg"
             for seek in ("1", "0"):  # videos shorter than 1s use the first frame
-                subprocess.run(["ffmpeg", "-v", "error", "-ss", seek, "-i", str(src),
+                subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-ss", seek, *SAFE_INPUT, "-i", str(src),
                                 "-frames:v", "1", "-y", str(source)],
                                timeout=60, capture_output=True)
                 if source.exists():
@@ -201,7 +246,7 @@ def make_jpeg(src, size_name):
             subprocess.run(["sips", "-s", "format", "jpeg", "-Z", str(SIZES["view"]),
                             str(src), "--out", str(source)],
                            timeout=120, capture_output=True, check=True)
-        with Image.open(source) as im:
+        with Image.open(source, formats=IMAGE_FORMATS) as im:
             im.draft("RGB", (size, size))
             im = ImageOps.exif_transpose(im)
             im.thumbnail((size, size))
@@ -212,14 +257,38 @@ def make_jpeg(src, size_name):
 
 
 class Server(ThreadingHTTPServer):
-    seen = set()
+    daemon_threads = True
+    MAX, MAX_PER_DEVICE = 100, 24
+
+    def __init__(self, *args):
+        self.seen, self.open, self.lock = set(), {}, threading.Lock()
+        super().__init__(*args)
 
     def verify_request(self, request, client_address):
-        # report each device's first connection, to debug network problems
-        if client_address[0] not in self.seen:
-            self.seen.add(client_address[0])
-            print(f"Device connected: {client_address[0]}", flush=True)
+        address = client_address[0]
+        # recusa quem vem de fora da rede local (por exemplo, por uma porta aberta no roteador)
+        ip = ipaddress.ip_address(address)
+        if not (ip.is_private or ip.is_loopback or ip.is_link_local):
+            return False
+        with self.lock:
+            if sum(self.open.values()) >= self.MAX or self.open.get(address, 0) >= self.MAX_PER_DEVICE:
+                return False
+        if address not in self.seen:
+            self.seen.add(address)
+            print(f"Device connected: {address}", flush=True)
         return True
+
+    def process_request_thread(self, request, client_address):
+        address = client_address[0]
+        with self.lock:
+            self.open[address] = self.open.get(address, 0) + 1
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self.lock:
+                self.open[address] -= 1
+                if not self.open[address]:
+                    del self.open[address]
 
     def handle_error(self, request, client_address):
         # browsers cancel downloads when switching photos; not an error
@@ -235,7 +304,7 @@ JOBS_LOCK = threading.Lock()
 
 
 def probe(src):
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+    out = subprocess.run(["ffprobe", "-v", "error", *SAFE_INPUT, "-show_entries",
                           "stream=codec_type,codec_name,pix_fmt,width,height,level,avg_frame_rate", "-of", "json", str(src)],
                          capture_output=True, timeout=60, check=True).stdout
     streams = json.loads(out).get("streams", [])
@@ -276,7 +345,7 @@ def convert(src, out, video, audio):
     """Converts to H.264 + AAC MP4, which plays in almost any browser."""
     part = out.with_suffix(".part.mp4")
     vcodec = ["-c:v", "copy"] if tv_friendly(video) else [
-        "-vf", "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease"
+        "-vf", "scale='min(iw,if(gt(iw,ih),1920,1080))':'min(ih,if(gt(iw,ih),1080,1920))':force_original_aspect_ratio=decrease"
                ":force_divisible_by=2,fps='min(30,source_fps)',format=yuv420p",
         "-c:v", "h264_videotoolbox", "-allow_sw", "1", "-profile:v", "high",
         "-level:v", "4.1", "-b:v", "8M"]
@@ -284,7 +353,7 @@ def convert(src, out, video, audio):
         "-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "128k"]
     try:
         with TRANSCODERS:
-            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(src),
+            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", *SAFE_INPUT, "-i", str(src),
                             "-map", "0:v:0", "-map", "0:a:0?", *vcodec, *acodec,
                             "-movflags", "+faststart", str(part)],
                            check=True, timeout=3600, capture_output=True)
@@ -293,7 +362,7 @@ def convert(src, out, video, audio):
             JOBS.pop(out, None)
         prune_videos(out)
     except Exception as err:
-        print(f"Could not convert {src.name}: {getattr(err, 'stderr', None) or err}", flush=True)
+        print(f"Could not convert {src.name!r}: {getattr(err, 'stderr', None) or str(err)!r}", flush=True)
         part.unlink(missing_ok=True)
         with JOBS_LOCK:
             JOBS[out] = "error"
@@ -338,13 +407,51 @@ button{background:#3b82f6;color:#fff}</style>
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    timeout = 60
+    timeout = 30
+    server_version, sys_version = "PhotoAlbum", ""
 
     def log_message(self, *args):
         pass
 
+    def deadline(self, seconds=30):
+        """Closes the connection if the request does not arrive in time, however slowly it trickles."""
+        def cut(connection=self.connection):
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        timer = threading.Timer(seconds, cut)
+        timer.daemon = True
+        timer.start()
+        return timer
+
+    def handle_one_request(self):
+        self.timer = self.deadline()
+        try:
+            super().handle_one_request()
+        finally:
+            self.timer.cancel()
+
+    def parse_request(self):
+        parsed = super().parse_request()
+        self.timer.cancel()  # headers are in; long downloads are not limited
+        return parsed
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        # nada de fora é carregado e nenhum outro site pode embutir o álbum
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                         "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        super().end_headers()
+
     def local_host(self):
-        host = urlsplit("//" + self.headers.get("Host", "")).hostname or ""
+        try:
+            host = urlsplit("//" + self.headers.get("Host", "")).hostname or ""
+        except ValueError:
+            return False
         try:
             ipaddress.ip_address(host)
             return True
@@ -354,13 +461,14 @@ class Handler(BaseHTTPRequestHandler):
     def authorized(self):
         if not PASSWORD:
             return True
-        cookie = SimpleCookie(self.headers.get("Cookie", "")).get("album")
-        return bool(cookie) and hmac.compare_digest(cookie.value.encode(), TOKEN.encode())
+        # read by hand: a malformed cookie from another app on this host must not sign people out
+        pairs = (part.partition("=") for part in self.headers.get("Cookie", "").split(";"))
+        return any(name.strip() == "album" and hmac.compare_digest(value.strip().encode(), TOKEN.encode())
+                   for name, _, value in pairs)
 
     def send_bytes(self, body, ctype, status=200, headers=()):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         for k, v in headers:
             self.send_header(k, v)
@@ -389,7 +497,6 @@ class Handler(BaseHTTPRequestHandler):
                          or "application/octet-stream")
         self.send_header("Content-Length", str(max(end - start + 1, 0)))
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", cache)
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -448,14 +555,14 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     jpeg = make_jpeg(path, url.path[1:])
                 except Exception as err:
-                    print(f"No preview for {path.name}: {err}")
+                    print(f"No preview for {path.name!r}: {str(err)!r}")
                     return self.send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
                 return self.send_file(jpeg, "image/jpeg")
             if url.path in ("/api/play", "/video") and path.suffix.lower() in VIDEOS:
                 try:
                     state, playable = prepare_video(path)
                 except Exception as err:
-                    print(f"Could not read {path.name}: {err}", flush=True)
+                    print(f"Could not read {path.name!r}: {str(err)!r}", flush=True)
                     state, playable = "error", None
                 if url.path == "/api/play":
                     return self.send_bytes(json.dumps({"state": state}).encode(), "application/json",
@@ -470,29 +577,29 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        if self.path != "/login" or not 0 < length < 1000:
-            self.close_connection = True
+        self.close_connection = True
+        length = self.headers.get("Content-Length", "")
+        if self.path != "/login" or not (length.isascii() and length.isdigit() and 0 < int(length) < 1000):
             return self.send_error(HTTPStatus.BAD_REQUEST)
-        if not self.local_host():
-            self.close_connection = True
-            return self.send_error(HTTPStatus.FORBIDDEN)
-        given = parse_qs(self.rfile.read(length).decode(errors="ignore")).get("password", [""])[0]
-        with LOGIN_LOCK:  # one attempt at a time, with a delay, against guessing
-            ok = hmac.compare_digest(given.strip().encode(), PASSWORD.encode())
-            global FAILURES
-            FAILURES = 0 if ok else FAILURES + 1
-            if not ok:  # after many failures every attempt gets much slower
-                time.sleep(1 if FAILURES < 20 else 15)
+        origin = self.headers.get("Origin")
+        if not self.local_host() or (origin and origin.lower() != f"http://{self.headers.get('Host', '')}".lower()):
+            return self.send_error(HTTPStatus.FORBIDDEN)  # another website must not use up the attempts
+        timer = self.deadline()
+        try:
+            body = self.rfile.read(int(length))
+        finally:
+            timer.cancel()
+        given = parse_qs(body.decode(errors="ignore")).get("password", [""])[0]
+        result = GUARD.attempt(self.client_address[0],
+                               hmac.compare_digest(given.strip().encode(), PASSWORD.encode()))
+        if result == "blocked":
+            return self.send_bytes(b"Too many attempts. Wait 15 minutes.", "text/plain", 429,
+                                   [("Retry-After", str(Guard.WINDOW))])
         headers = [("Location", "/")]
-        if ok:
+        if result == "ok":
             headers.append(("Set-Cookie",
                             f"album={TOKEN}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"))
         self.send_bytes(b"", "text/plain", 303, headers)
-
-
-LOGIN_LOCK = threading.Lock()
-FAILURES = 0
 
 
 def local_ip():

@@ -32,7 +32,14 @@ python3 scripts/server.py /tmp/album-demo
 
 ## Privacy and security
 
-Meant for a home network you trust. Traffic is plain HTTP, so do not expose it to the internet (no port forwarding). The password is on by default, the server only reads files, and it does not follow links that lead outside the chosen folder.
+Meant for a home network you trust.
+
+- A password is on by default. Five wrong tries from one device (30 in total) block new logins for 15 minutes. A hostile device on your network could use this to delay new sign-ins; devices already signed in keep working.
+- Only addresses from the local network are answered.
+- The server only reads your files and does not follow links that lead outside the chosen folder.
+- **Traffic is plain HTTP.** Someone able to intercept your Wi-Fi could see the password and the photos, so do not use it on public or shared networks, and never expose it to the internet.
+- Everything in the chosen folder is visible after login, including PDFs.
+- To sign every device out, delete `session.key` in `~/.photo-album/<id>/` and restart.
 
 ## License
 
