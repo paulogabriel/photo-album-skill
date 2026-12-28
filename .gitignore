@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.DS_Store
+*.command
+cache/
+password.txt
+*.jpg
+*.jpeg
+*.mp4
+*.mov
+*.cr2
+*.psd
+*.heic

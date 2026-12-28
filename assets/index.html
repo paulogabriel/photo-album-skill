@@ -1,0 +1,783 @@
+<!doctype html>
+<html data-mode="dark" lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Photo Album</title>
+<style>
+@font-face{font-family:Hanken;src:url(/assets/Hanken.ttf);font-weight:100 900}
+:root{--bg:#141414;--red:#e50914;--text:#fff;--soft:#b3b3b3;--tile:#2b2b2b;--pad:clamp(16px,4vw,76px);--card:clamp(150px,18.5vw,360px);--ease:cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color-scheme:dark}
+body{font:500 clamp(15px,1.15vw,23px)/1.4 Hanken,system-ui,sans-serif;color:var(--text);height:100vh;height:100dvh;overflow:hidden}
+::selection{background:var(--red)}
+a,button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;text-decoration:none}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+svg{width:1.3em;height:1.3em;fill:currentColor;flex:none}
+
+/* top bar */
+.top{position:absolute;inset:0 0 auto;z-index:5;display:flex;align-items:center;gap:clamp(14px,2vw,36px);padding:clamp(12px,1.6vw,28px) var(--pad);background:linear-gradient(#000c,#0000)}
+.logo{color:var(--red);font-weight:900;font-size:clamp(20px,2vw,40px);letter-spacing:-.02em;white-space:nowrap}
+#crumbs{display:flex;gap:clamp(10px,1.4vw,24px);overflow:hidden;white-space:nowrap}
+#crumbs a{color:#ddd;padding:2px 4px}
+#crumbs a:last-child{color:#fff;font-weight:800}
+
+/* hero */
+#app{height:100%;display:flex;flex-direction:column}
+.hero{position:relative;flex:0 0 58%;display:flex;flex-direction:column;justify-content:flex-end;padding:0 var(--pad) 2vh}
+.art{position:absolute;inset:0;background:center 25%/cover;opacity:0;transition:opacity .6s ease}
+.art.on{opacity:1}
+.shade{position:absolute;inset:0;background:linear-gradient(90deg,#141414 0,#141414cc 24%,#14141400 62%),linear-gradient(0deg,var(--bg) 0,#14141400 45%)}
+.info{position:relative;max-width:min(640px,90%)}
+h1{font-size:clamp(30px,4.6vw,92px);font-weight:900;line-height:1;letter-spacing:-.03em;text-wrap:balance;overflow-wrap:anywhere;text-shadow:0 2px 12px #0008;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#meta{margin-top:1.2vh;color:#e5e5e5;text-shadow:0 1px 6px #000;min-height:1.4em}
+.actions{display:flex;gap:14px;margin-top:2vh}
+.btn{display:inline-flex;align-items:center;gap:.55em;border-radius:5px;padding:.55em 1.5em;font-weight:800;background:#6d6d6eb3;white-space:nowrap}
+.btn.primary{background:#fff;color:#000}
+.btn:focus-visible{transform:scale(1.08);outline-color:var(--red)}
+
+/* rows */
+#rows{flex:1;min-height:0;overflow:hidden auto;scrollbar-width:none;padding-bottom:30vh;position:relative}
+#rows::-webkit-scrollbar,.track::-webkit-scrollbar{display:none}
+.row{padding-top:1vh}
+.row h2{font-size:clamp(16px,1.5vw,30px);font-weight:700;padding:0 var(--pad);color:#e5e5e5}
+.row h2::first-letter{text-transform:uppercase}
+.row h2 small{color:var(--soft);font-weight:500;font-size:.75em;margin-left:12px}
+.row:focus-within h2{color:#fff}
+.track{display:flex;gap:.55vw;overflow-x:auto;scrollbar-width:none;padding:1.8vh var(--pad);min-height:calc(var(--card) * .5625 + 3.6vh);position:relative;scroll-padding:0 var(--pad)}
+.card{position:relative;flex:0 0 var(--card);aspect-ratio:16/9;border-radius:5px;overflow:hidden;background:var(--tile);padding:0;transition:transform .25s var(--ease),box-shadow .25s;text-align:left}
+.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .name{position:absolute;inset:auto 0 0;padding:28px 12px 8px;background:linear-gradient(#0000,#000e);font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card:focus-visible,.card:hover{transform:scale(1.12);z-index:2;box-shadow:0 10px 26px #000c}
+.card:focus-visible{outline:3px solid #fff;outline-offset:0}
+.card.video::after{content:"";position:absolute;right:10px;top:10px;border:.5em solid transparent;border-left:.85em solid #fff;filter:drop-shadow(0 0 3px #000)}
+.card.all{display:grid;place-items:center;text-align:center;font-weight:800;border:2px solid #555}
+.empty{padding:6vh var(--pad);color:var(--soft)}
+[hidden]{display:none!important}
+
+/* player */
+dialog{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border:0;padding:0;background:#000;color:#fff;overflow:hidden}
+#stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+#stage:focus-visible{outline:0}
+#stage img,#stage video{width:100%;height:100%;object-fit:contain}
+#stage img{animation:fade .5s ease}
+@keyframes fade{from{opacity:0}}
+.chrome{position:absolute;left:0;right:0;z-index:2;transition:opacity .4s;pointer-events:none}
+.chrome button,.progress,.stripwrap{pointer-events:auto}
+#stage video{cursor:pointer}
+#stage.paused::after{content:"";position:absolute;left:50%;top:50%;width:clamp(64px,7vw,130px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:#000a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M8 6l11 6-11 6z'/%3E%3C/svg%3E") center/65% no-repeat;border:3px solid #fff;pointer-events:none}
+.ptop{top:0;padding:max(18px,env(safe-area-inset-top)) var(--pad) 50px;background:linear-gradient(#000c,#0000);display:flex;justify-content:space-between;align-items:center}
+.pbottom{bottom:0;padding:70px var(--pad) 1.5vh;background:linear-gradient(#0000,#000e 60%)}
+.progress{height:5px;background:#ffffff40;border-radius:3px;position:relative}
+.progress::before{content:"";position:absolute;inset:-9px 0;cursor:pointer}
+#bar{height:100%;background:var(--red);border-radius:3px;position:relative}
+#bar::after{content:"";position:absolute;right:-8px;top:-5px;width:15px;height:15px;border-radius:50%;background:var(--red)}
+.controls{display:flex;align-items:center;gap:clamp(8px,2vw,34px);margin-top:1.4vh}
+.controls button,.ptop button{display:inline-flex;align-items:center;gap:.5em;padding:.4em;border-radius:50px}
+.controls svg,.ptop svg{width:1.8em;height:1.8em}
+.controls button:focus-visible,.ptop button:focus-visible{background:#fff;color:#000;outline:0}
+#speed{font-weight:800;min-width:2.8em;justify-content:center;font-variant-numeric:tabular-nums}
+.title{flex:1;min-width:0;text-align:center}
+.title b{display:block;font-size:1.2em;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.title small{display:block;color:var(--soft);font-size:.8em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stripwrap{position:relative}
+#strip{display:flex;gap:.5vw;overflow-x:auto;scrollbar-width:none;position:relative;padding:1.6vh 6px 8px;user-select:none}
+#strip::-webkit-scrollbar{display:none}
+.page{position:absolute;top:1.6vh;bottom:8px;width:clamp(30px,3vw,56px);z-index:1;display:grid;place-items:center;background:#000c}
+.page svg{width:60%;height:auto}
+#stripBack{left:calc(var(--pad) * -.8)}#stripForward{right:calc(var(--pad) * -.8)}
+.frame{position:relative;cursor:pointer}
+.frame img{pointer-events:none}
+.frame.video::after{content:"";position:absolute;left:50%;top:50%;width:clamp(26px,2.6vw,46px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:#000a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M8 6l11 6-11 6z'/%3E%3C/svg%3E") center/70% no-repeat;border:2px solid #fff}
+.frame{flex:0 0 clamp(70px,8vw,160px);aspect-ratio:16/9;border-radius:4px;overflow:hidden;padding:0;background:var(--tile);opacity:.5}
+.frame img{width:100%;height:100%;object-fit:cover;display:block}
+.frame[aria-current],.frame:hover{opacity:1;box-shadow:0 0 0 3px #fff}
+.frame:focus-visible{opacity:1;transform:scale(1.12)}
+dialog.idle .chrome{opacity:0}
+/* full screen: just the photo */
+dialog.full .chrome{display:none}
+dialog.full{cursor:none}
+/* mouse moved in full screen: controls and bar come back */
+dialog.full.mouse{cursor:auto}
+dialog.full.mouse .ptop{display:flex;justify-content:flex-end}
+dialog.full.mouse .pbottom{display:block;padding-bottom:max(3vh,env(safe-area-inset-bottom))}
+dialog.full.mouse .title{visibility:hidden}
+.overlay{display:none;position:absolute;z-index:3;pointer-events:none;top:max(16px,2.5vh);left:max(16px,2vw);right:16px;color:#fff;text-shadow:0 1px 3px #000,0 2px 12px #000c}
+.overlay b{display:block;font-size:clamp(20px,2.2vw,42px);font-weight:800;line-height:1.2}
+.overlay small{display:block;font-size:clamp(13px,1.1vw,22px);overflow-wrap:anywhere}
+dialog.full .overlay{display:block}
+dialog.idle{cursor:none}
+
+/* phone: regular scrolling */
+@media(max-width:700px){
+  body{height:auto;overflow:auto}
+  #app{height:auto}
+  .hero{flex:none;height:62vh;height:62dvh}
+  #rows{overflow:visible;padding-bottom:40px}
+  :root{--card:44vw}
+  .top{position:fixed;background:linear-gradient(#000 20%,#0000)}
+  #crumbs{min-width:0;overflow-x:auto;scrollbar-width:none}
+  #crumbs a{flex:none}
+  .shade{background:linear-gradient(0deg,var(--bg) 0,#14141400 55%)}
+  .controls{gap:4px}.controls .label{display:none}
+  .title small{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+<link rel="stylesheet" href="/assets/themes.css">
+</head>
+<body>
+<div class="top"><a class="logo" href="#">PHOTO ALBUM</a><nav id="crumbs" aria-label="Path"></nav></div>
+<button id="gear" aria-label="Settings" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.700-1L14.900 3h-4l-.4 2.900a7.400 7.400 0 00-1.700 1l-2.500-1-2 3.500L6.4 11a7.6 7.6 0 000 2l-2.100 1.600 2 3.500 2.500-1a7.400 7.400 0 001.7 1l.4 2.900h4l.4-2.900a7.4 7.4 0 001.700-1l2.500 1 2-3.500zM12.900 15.500a3.500 3.500 0 110-7 3.500 3.500 0 010 7z"/></svg></button>
+<div id="settings" role="dialog" aria-label="Settings" hidden>
+  <h2>Theme</h2>
+  <button data-theme-option="cinema">Cinema</button>
+  <button data-theme-option="columns">Columns</button>
+  <button data-theme-option="explorer">Explorer</button>
+  <h2>Language</h2>
+  <button data-lang-option="en" lang="en">English</button>
+  <button data-lang-option="pt" lang="pt-BR">Português (Brasil)</button>
+</div>
+<div id="explorer"></div>
+<div id="app">
+  <section class="hero">
+    <div class="art" id="artA"></div><div class="art" id="artB"></div><div class="shade"></div>
+    <div class="info">
+      <h1 id="title"></h1><p id="meta"></p>
+      <div class="actions">
+        <button class="btn primary" id="heroPlay"><svg viewBox="0 0 24 24"><path d="M6 4l15 8-15 8z"/></svg>Play</button>
+        <button class="btn" id="heroOpen"><svg viewBox="0 0 24 24"><path d="M11 10h2v8h-2zm0-4h2v2.4h-2zM12 1a11 11 0 100 22 11 11 0 000-22zm0 20a9 9 0 110-18 9 9 0 010 18z"/></svg>Open</button>
+      </div>
+    </div>
+  </section>
+  <div id="rows"></div>
+</div>
+
+<dialog id="viewer" aria-label="Player">
+  <div id="stage" tabindex="0"></div>
+  <div class="overlay" aria-hidden="true"><b id="fdate"></b><small id="fname"></small></div>
+  <div class="chrome ptop"><button id="close" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M11 4l-8 8 8 8 1.6-1.6L7.2 13H21v-2H7.2l5.4-5.4z"/></svg></button></div>
+  <div class="chrome pbottom">
+    <div class="progress"><div id="bar"></div></div>
+    <div class="controls">
+      <button id="toggle" aria-label="Slideshow"></button>
+      <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zm13 0v14l-9.5-7z"/></svg></button>
+      <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5zM5 5l9.5 7L5 19z"/></svg></button>
+      <button id="speed"></button>
+      <div class="title"><b id="date"></b><small id="name"></small></div>
+      <button id="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 3h7v2.5H5.5V10H3zm11 0h7v7h-2.5V5.5H14zM3 14h2.5v4.5H10V21H3zm15.500 0H21v7h-7v-2.500h4.500z"/></svg><span class="label" id="fullLabel">Full screen</span></button>
+    </div>
+    <div class="stripwrap">
+      <button class="page" id="stripBack" tabindex="-1" aria-label="Previous thumbnails"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8 1.8-1.8L10.6 12l6.2-6.2z"/></svg></button>
+      <div id="strip"></div>
+      <button class="page" id="stripForward" tabindex="-1" aria-label="Next thumbnails"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8-1.800-1.800 6.200-6.200-6.200-6.200z"/></svg></button>
+    </div>
+  </div>
+</dialog>
+
+<script src="/assets/i18n.js"></script>
+<script src="/assets/explorer.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const url = (route, f) => `/${route}?p=${encodeURIComponent(f.path)}&v=${f.v}`;
+const hashOf = p => "#" + encodeURIComponent(p);
+const MONTHS = Array.from({length: 12}, (_, i) => new Date(2000, i, 1).toLocaleString(LOCALE, {month: "long"}));
+const PLAY = '<svg viewBox="0 0 24 24"><path d="M6 4l15 8-15 8z"/></svg>';
+const PAUSE = '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>';
+const SLIDE_MS = 5000;
+const viewer = $("viewer"), rows = $("rows");
+
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(c => c != null));
+  return node;
+}
+const longDate = iso => { const [y, m, d] = iso.split("-").map(Number); return LANG === "en" ? `${MONTHS[m - 1]} ${d}, ${y}` : `${d} de ${MONTHS[m - 1]} de ${y}`; };
+const count = (v, one, many) => `${v.toLocaleString(LOCALE)} ${v === 1 ? one : many}`;
+const itemCount = n => count(n, "item", LANG === "en" ? "items" : "itens");
+const folderCount = n => LANG === "en" ? count(n, "folder", "folders") : count(n, "pasta", "pastas");
+const media = files => files.filter(f => f.kind !== "doc");
+
+const cache = new Map();
+function list(path) {
+  if (!cache.has(path)) cache.set(path, fetch("/api/list?covers=1&p=" + encodeURIComponent(path)).then(res => {
+    if (res.status === 401) location.replace("/" + location.search);
+    if (!res.ok) throw res.status;
+    return res.json();
+  }).catch(e => { cache.delete(path); throw e; }));
+  return cache.get(path);
+}
+
+/* ---------- hero ---------- */
+let featured = null, heroTimer, front = false;
+function setArt(src) {
+  const image = new Image();
+  const item = featured;
+  image.onload = () => {
+    if (item !== featured) return;
+    front = !front;
+    const next = $(front ? "artA" : "artB"), old = $(front ? "artB" : "artA");
+    next.style.backgroundImage = `url("${src}")`;
+    next.classList.add("on"); old.classList.remove("on");
+  };
+  image.src = src;
+}
+function feature(item) {
+  featured = item;
+  clearTimeout(heroTimer);
+  heroTimer = setTimeout(() => {
+    if (item.type === "folder") {
+      $("title").textContent = item.name;
+      $("meta").textContent = t("Collection");
+      if (item.cover) setArt(url("view", item.cover));
+      list(item.path).then(d => {
+        if (featured === item) $("meta").textContent = [d.dirs.length && folderCount(d.dirs.length),
+          d.files.length && itemCount(d.files.length)].filter(Boolean).join(" · ") || t("Empty folder");
+      }).catch(() => {});
+    } else {
+      const f = item.file;
+      $("title").textContent = f.date ? longDate(f.date) : f.name;
+      $("meta").textContent = `${t(f.kind === "video" ? "Video" : f.kind === "doc" ? "Document" : "Photo")} · ${item.folderName}`;
+      if (f.kind !== "doc") setArt(url(f.kind === "video" ? "thumb" : "view", f));
+    }
+  }, 180);
+}
+
+/* ---------- rows ---------- */
+let pending = [], sight;
+
+function card(item) {
+  const b = el("button", {className: "card"});
+  b.item = item;
+  if (item.type === "folder") {
+    if (item.cover) b.append(el("img", {src: url("thumb", item.cover), alt: "", loading: "lazy"}));
+    b.append(el("span", {className: "name", textContent: item.name}));
+    b.setAttribute("aria-label", t("Folder {name}", {name: item.name}));
+    b.onclick = () => location.hash = hashOf(item.path);
+  } else if (item.type === "all") {
+    b.classList.add("all");
+    b.textContent = t("See all");
+    b.onclick = () => location.hash = hashOf(item.path);
+  } else {
+    const f = item.file;
+    b.classList.add(f.kind);
+    b.setAttribute("aria-label", f.name);
+    if (f.kind === "doc") b.append(el("span", {className: "name", textContent: f.name}));
+    else b.append(el("img", {src: url("thumb", f), alt: "", loading: "lazy"}));
+    b.onclick = () => openPlayer(item.list, item.list.indexOf(f), b);
+  }
+  return b;
+}
+
+// each row draws its cards gradually, as you move along
+function extend(track) {
+  const next = track.items.slice(track.drawn, track.drawn + 20);
+  track.drawn += next.length;
+  track.append(...next.map(card));
+}
+
+function row(title, items, extra) {
+  const track = el("div", {className: "track"});
+  track.items = items; track.drawn = 0; track.last = 0;
+  extend(track);
+  track.addEventListener("scroll", () => {
+    if (track.drawn < track.items.length && track.scrollLeft + track.clientWidth * 2 > track.scrollWidth) extend(track);
+  }, {passive: true});
+  return el("section", {className: "row"}, el("h2", {textContent: title}, extra ? el("small", {textContent: extra}) : null), track);
+}
+
+const asFolders = dirs => dirs.map(d => ({type: "folder", name: d.name, path: d.path, cover: d.cover}));
+const asFiles = (files, all, folderName) => files.map(file => ({type: "file", file, list: all, folderName}));
+
+// subfolder row: fetched only when it is about to show up
+function lazyRow(dir) {
+  const section = row(dir.name, []);
+  section.load = () => list(dir.path).then(d => {
+    const track = section.lastChild;
+    const all = media(d.files);
+    track.items = d.dirs.length
+      ? [...asFolders(d.dirs), ...asFiles(all.slice(0, 20), all, dir.name)]
+      : asFiles(all.slice(0, 30), all, dir.name);
+    if (all.length > 30 || (d.dirs.length && all.length > 20)) track.items.push({type: "all", path: dir.path});
+    if (!track.items.length) return section.remove();
+    extend(track);
+  }).catch(() => section.remove());
+  sight.observe(section);
+  return section;
+}
+
+function moreRows(amount = 6) {
+  pending.splice(0, amount).forEach(make => rows.append(make()));
+}
+rows.addEventListener("scroll", () => { if (rows.scrollTop + rows.clientHeight * 3 > rows.scrollHeight) moreRows(); }, {passive: true});
+addEventListener("scroll", () => { if (scrollY + innerHeight * 3 > document.body.scrollHeight) moreRows(); }, {passive: true});
+
+/* ---------- history: "recently viewed" ---------- */
+function recent() { try { return JSON.parse(localStorage.getItem("recent")) || []; } catch (e) { return []; } }
+function remember(f) {
+  try {
+    const next = [f, ...recent().filter(r => r.path !== f.path)].slice(0, 20);
+    localStorage.setItem("recent", JSON.stringify(next));
+  } catch (e) {}
+}
+
+const THEMES = ["cinema", "columns", "explorer"];
+let theme = new URLSearchParams(location.search).get("theme");
+if (!THEMES.includes(theme)) { try { theme = localStorage.getItem("theme"); } catch (e) {} }
+if (!THEMES.includes(theme)) theme = "cinema";
+function setMenu(open) {
+  $("settings").hidden = !open;
+  $("gear").setAttribute("aria-expanded", open);
+  if (open) $("settings").querySelector('[aria-pressed="true"]').focus();
+}
+function applyTheme(name) {
+  theme = name;
+  document.documentElement.dataset.theme = name;
+  for (const b of $("settings").querySelectorAll("[data-theme-option]"))
+    b.setAttribute("aria-pressed", b.dataset.themeOption === name);
+}
+$("gear").onclick = () => setMenu($("settings").hidden);
+$("settings").onclick = e => {
+  const lang = e.target.closest("[data-lang-option]")?.dataset.langOption;
+  if (lang) {
+    // reload so every text, date and number changes together
+    try { localStorage.setItem("lang", lang); } catch (err) {}
+    const address = new URL(location.href);
+    address.searchParams.delete("lang");
+    history.replaceState(null, "", address);
+    return location.reload();
+  }
+  const name = e.target.closest("[data-theme-option]")?.dataset.themeOption;
+  if (!name) return;
+  try { localStorage.setItem("theme", name); } catch (err) {}
+  applyTheme(name); setMenu(false); load(); $("gear").focus();
+};
+addEventListener("pointerdown", e => {
+  if (!$("settings").hidden && !e.target.closest("#settings, #gear")) setMenu(false);
+});
+applyTheme(theme);
+for (const b of $("settings").querySelectorAll("[data-lang-option]")) b.setAttribute("aria-pressed", b.dataset.langOption === LANG);
+translatePage();
+
+let request = 0;
+const lastFocus = new Map();
+async function load() {
+  const mine = ++request;
+  const path = decodeURIComponent(location.hash.slice(1));
+  const parts = path ? path.split("/") : [];
+  const name = parts.length ? parts[parts.length - 1] : t("Our Photos");
+  $("crumbs").replaceChildren(el("a", {href: "#", textContent: t("Home")}),
+    ...parts.map((p, i) => el("a", {href: hashOf(parts.slice(0, i + 1).join("/")), textContent: p})));
+
+  if (theme !== "cinema") return renderExplorer(path, parts, () => mine === request);
+
+  let data;
+  try { data = await list(path); }
+  catch (status) {
+    if (mine !== request) return;
+    rows.replaceChildren(el("p", {className: "empty", textContent: t(status === 404 ? "This folder no longer exists. Go back to Home."
+      : "Couldn't open it. Check that the server is running on the Mac.")}));
+    return;
+  }
+  if (mine !== request) return;
+
+  if (sight) sight.disconnect();
+  sight = new IntersectionObserver(entries => entries.forEach(e => {
+    if (e.isIntersecting) { sight.unobserve(e.target); e.target.load(); }
+  }), {rootMargin: "600px"});
+
+  const {dirs, files} = data;
+  rows.replaceChildren(); rows.scrollTop = 0; scrollTo(0, 0);
+  pending = [];
+  if (dirs.length) pending.push(() => row(t(parts.length ? "Folders" : "My collections"), asFolders(dirs)));
+  if (!parts.length && recent().length) {
+    const seen = recent();
+    pending.push(() => row(t("Recently viewed"), asFiles(seen, seen, t("Recently viewed"))));
+  }
+  // if the folder only has loose documents, they go last
+  const docsOnly = files.length && !media(files).length;
+  if (docsOnly) for (const d of dirs) pending.push(() => lazyRow(d));
+  if (files.length) {
+    // one row per month, newest first
+    const sorted = [...files].sort((a, b) => (b.date || "").localeCompare(a.date || "") || a.name.localeCompare(b.name, LOCALE));
+    const months = new Map();
+    for (const f of sorted) {
+      const key = f.date ? f.date.slice(0, 7) : "";
+      if (!months.has(key)) months.set(key, []);
+      months.get(key).push(f);
+    }
+    for (const [key, group] of months) {
+      const title = key ? `${MONTHS[+key.slice(5) - 1]}${LANG === "en" ? "" : " de"} ${key.slice(0, 4)}` : t(months.size > 1 ? "No date" : "Photos and videos");
+      pending.push(() => row(title, asFiles(group, sorted, name), itemCount(group.length)));
+    }
+  }
+  if (!docsOnly) for (const d of dirs) pending.push(() => lazyRow(d));
+  moreRows(8);
+
+  const first = rows.querySelector(".card");
+  if (!first) {
+    rows.append(el("p", {className: "empty", textContent: t("Empty folder.")}));
+    $("title").textContent = name; $("meta").textContent = "";
+    return;
+  }
+  const back = [...rows.querySelectorAll(".card")].find(c => c.getAttribute("aria-label") === lastFocus.get(path));
+  focusCard(back || first);
+}
+
+/* ---------- TV remote navigation ---------- */
+const smooth = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+let lastCard = null;
+
+function focusCard(c) {
+  c.focus({preventScroll: true});
+  lastCard = c;
+  if (c.item.type !== "all" && featured !== c.item) feature(c.item);
+  const track = c.parentElement, section = track.parentElement;
+  const pad = parseFloat(getComputedStyle(track).paddingLeft);
+  track.scrollTo({left: c.offsetLeft - pad, behavior: smooth});
+  if (matchMedia("(max-width: 700px)").matches) c.scrollIntoView({block: "nearest", inline: "nearest"});
+  else rows.scrollTo({top: section.offsetTop, behavior: smooth});
+}
+
+rows.addEventListener("focusin", e => {
+  const c = e.target.closest(".card");
+  if (!c) return;
+  lastCard = c;
+  const track = c.parentElement, index = [...track.children].indexOf(c);
+  track.last = index;
+  if (index > track.drawn - 8 && track.drawn < track.items.length) extend(track);
+  const sections = [...rows.querySelectorAll(".row")];
+  if (sections.indexOf(track.parentElement) > sections.length - 4) moreRows();
+  lastFocus.set(decodeURIComponent(location.hash.slice(1)), c.getAttribute("aria-label"));
+  if (c.item.type !== "all") feature(c.item);
+});
+rows.addEventListener("pointerover", e => {
+  const c = e.target.closest(".card");
+  if (c && e.pointerType === "mouse" && c.item.type !== "all") feature(c.item);
+});
+
+function browse(key) {
+  const active = document.activeElement;
+  const sections = [...rows.querySelectorAll(".row")].filter(s => s.querySelector(".card"));
+  const enterRow = s => focusCard(s.lastChild.children[s.lastChild.last] || s.querySelector(".card"));
+  if (active.classList.contains("card")) {
+    const track = active.parentElement, at = sections.indexOf(track.parentElement);
+    if (key === "ArrowLeft" && active.previousElementSibling) focusCard(active.previousElementSibling);
+    if (key === "ArrowRight" && active.nextElementSibling) focusCard(active.nextElementSibling);
+    if (key === "ArrowDown" && sections[at + 1]) enterRow(sections[at + 1]);
+    if (key === "ArrowUp") at > 0 ? enterRow(sections[at - 1]) : $("heroPlay").focus();
+    return;
+  }
+  const bar = [...document.querySelectorAll(".top a")], actions = [$("heroPlay"), $("heroOpen")];
+  const group = bar.includes(active) ? bar : actions;
+  const i = group.indexOf(active);
+  if (i < 0) return sections[0] && enterRow(sections[0]);
+  if (key === "ArrowLeft" && group[i - 1]) group[i - 1].focus();
+  if (key === "ArrowRight" && group[i + 1]) group[i + 1].focus();
+  if (key === "ArrowUp" && group === actions) bar[bar.length - 1].focus();
+  if (key === "ArrowDown") group === bar ? actions[0].focus() : sections[0] && enterRow(sections[0]);
+}
+
+// "Play": slideshow of the hero item; in folders, goes down until it finds photos
+async function firstWithMedia(path, depth = 4) {
+  const d = await list(path);
+  if (media(d.files).length) return media(d.files);
+  if (depth) for (const sub of d.dirs) {
+    const found = await firstWithMedia(sub.path, depth - 1);
+    if (found) return found;
+  }
+  return null;
+}
+async function watch() {
+  const item = featured;
+  if (!item) return;
+  if (item.type === "file") return openPlayer(item.list, item.list.indexOf(item.file), lastCard, true);
+  const files = await firstWithMedia(item.path).catch(() => null);
+  if (files) openPlayer(files, 0, lastCard, true);
+  else $("meta").textContent = t("There are no photos to play here.");
+}
+$("heroPlay").onclick = watch;
+$("heroOpen").onclick = () => {
+  if (!featured) return;
+  if (featured.type === "folder") location.hash = hashOf(featured.path);
+  else openPlayer(featured.list, featured.list.indexOf(featured.file), lastCard);
+};
+
+/* ---------- player ---------- */
+let files = [], current = 0, playing = false, slideTimer, idleTimer, opener;
+
+function openPlayer(list_, index, from, autoplay = false) {
+  files = list_; opener = from; playing = autoplay;
+  viewer.showModal();
+  show(Math.max(index, 0));
+  $("stage").focus();
+  wake();
+}
+// slideshow speed: 1x, 2x or 3x (remembered on the device)
+let speed = 1;
+try { speed = [1, 2, 3].includes(+localStorage.getItem("speed")) ? +localStorage.getItem("speed") : 1; } catch (e) {}
+function showSpeed() {
+  $("speed").textContent = speed + "x";
+  $("speed").setAttribute("aria-label", t("Slideshow speed: {speed}x", {speed}));
+}
+showSpeed();
+function setPlaying(value) {
+  playing = value;
+  $("toggle").innerHTML = playing ? PAUSE : PLAY;
+  schedule();
+}
+function schedule() {
+  clearTimeout(slideTimer);
+  if (playing && files[current].kind !== "video") slideTimer = setTimeout(() => show(current + 1), SLIDE_MS / speed);
+}
+function show(i) {
+  const inStrip = $("strip").contains(document.activeElement);
+  current = (i + files.length) % files.length;
+  const f = files[current];
+  let node;
+  if (f.kind === "photo") node = el("img", {src: url("view", f), alt: f.name});
+  else if (f.kind === "video") { node = el("p", {textContent: t("Preparing video…")}); playVideo(f, node); }
+  else node = el("a", {className: "btn", href: url("file", f), target: "_blank", textContent: t("Open PDF")});
+  $("stage").classList.remove("paused");
+  $("stage").replaceChildren(node);
+  $("date").textContent = f.date ? longDate(f.date) : t("No date");
+  $("name").textContent = `${t("{n} of {total}", {n: (current + 1).toLocaleString(LOCALE), total: files.length.toLocaleString(LOCALE)})} · ${f.name}`;
+  $("bar").style.width = `${(current + 1) / files.length * 100}%`;
+  $("fdate").textContent = $("date").textContent;
+  $("fname").textContent = $("name").textContent;
+  drawStrip();
+  if (inStrip) $("strip").querySelector("[aria-current]").focus({preventScroll: true});
+  setPlaying(playing);
+  remember(f);
+  // EXIF is more accurate than the file name
+  fetch(url("api/info", f)).then(r => r.json()).then(info => {
+    if (files[current] === f && info.date) $("date").textContent = $("fdate").textContent = longDate(info.date);
+  }).catch(() => {});
+}
+// the strip draws the thumbnails around the current photo and grows as you scroll
+let stripFrom = 0, stripTo = 0;
+function frame(index) {
+  const f = files[index];
+  const b = el("button", {className: "frame " + f.kind, onclick: () => show(index)},
+    f.kind === "doc" ? null : el("img", {src: url("thumb", f), alt: "", loading: "lazy"}));
+  b.setAttribute("aria-label", f.name);
+  b.dataset.index = index;
+  if (index === current) b.setAttribute("aria-current", "true");
+  return b;
+}
+const frames = (from, to) => Array.from({length: to - from}, (_, i) => frame(from + i));
+function drawStrip() {
+  stripFrom = Math.max(0, current - 20); stripTo = Math.min(files.length, current + 21);
+  const strip = $("strip");
+  strip.replaceChildren(...frames(stripFrom, stripTo));
+  const active = strip.querySelector("[aria-current]");
+  strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.clientWidth) / 2;
+}
+function growStrip() {
+  const strip = $("strip");
+  if (!strip.clientWidth) return;
+  if (strip.scrollLeft < strip.clientWidth && stripFrom > 0) {
+    const from = Math.max(0, stripFrom - 20), width = strip.scrollWidth;
+    strip.prepend(...frames(from, stripFrom));
+    stripFrom = from;
+    strip.scrollLeft += strip.scrollWidth - width;
+  }
+  if (strip.scrollLeft + strip.clientWidth * 2 > strip.scrollWidth && stripTo < files.length) {
+    const to = Math.min(files.length, stripTo + 20);
+    strip.append(...frames(stripTo, to));
+    stripTo = to;
+  }
+}
+$("strip").addEventListener("scroll", growStrip, {passive: true});
+// mouse wheel and dragging also move the strip
+$("strip").addEventListener("wheel", e => {
+  wake();
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); $("strip").scrollLeft += e.deltaY; }
+}, {passive: false});
+let drag = null, dragged = false;
+$("strip").addEventListener("pointerdown", e => {
+  dragged = false;
+  if (e.pointerType === "mouse" && e.button === 0) drag = {x: e.clientX};
+});
+addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x;
+  if (!dragged && Math.abs(dx) < 6) return;
+  dragged = true; drag.x = e.clientX;
+  $("strip").scrollLeft -= dx;
+});
+addEventListener("pointerup", () => drag = null);
+$("strip").addEventListener("click", e => { if (dragged) { e.stopPropagation(); e.preventDefault(); dragged = false; } }, true);
+const pageStrip = dir => { wake(); $("strip").scrollBy({left: dir * $("strip").clientWidth * .8, behavior: smooth}); };
+$("stripBack").onclick = () => pageStrip(-1);
+$("stripForward").onclick = () => pageStrip(1);
+// videos the TV cannot play are converted on the Mac first
+async function playVideo(f, message) {
+  await Promise.resolve();
+  while (message.isConnected) {
+    let state = "error";
+    try { state = (await (await fetch(url("api/play", f))).json()).state; } catch (e) {}
+    if (!message.isConnected) return;
+    if (state === "ready") {
+      const video = el("video", {src: url("video", f), autoplay: true, playsInline: true, poster: url("thumb", f), tabIndex: -1});
+      video.onerror = () => video.replaceWith(el("p", {textContent: t("Couldn't play it. Try another video.")}));
+      // button icon and progress bar follow the video
+      const sync = () => {
+        if (!video.isConnected) return;
+        $("toggle").innerHTML = video.paused ? PLAY : PAUSE;
+        $("stage").classList.toggle("paused", video.paused);
+      };
+      video.onplaying = video.onpause = sync;
+      video.ontimeupdate = () => { if (video.isConnected && video.duration) $("bar").style.width = `${video.currentTime / video.duration * 100}%`; };
+      video.onended = () => { if (playing) show(current + 1); };
+      message.replaceWith(video);
+      video.play().catch(sync);
+      return;
+    }
+    if (state === "error") return void (message.textContent = t("Couldn't convert it. Try another video."));
+    message.textContent = t("Preparing video… this may take a few seconds");
+    await new Promise(r => setTimeout(r, 1500));
+  }
+}
+function pressPlay() {
+  const video = $("stage").querySelector("video");
+  if (video) video.paused ? video.play() : video.pause();
+  else setPlaying(!playing);
+}
+// full screen: hides bar, buttons and thumbnails; also asks the browser for full screen
+function setFull(on) {
+  viewer.classList.toggle("full", on);
+  viewer.classList.remove("mouse");
+  $("fullLabel").textContent = t(on ? "Exit full screen" : "Full screen");
+  $("full").setAttribute("aria-label", $("fullLabel").textContent);
+  const root = document.documentElement;
+  try {
+    if (on) (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {});
+    else if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  } catch (e) {}
+  if (on) $("stage").focus(); else { wake(); $("full").focus(); }
+}
+const isFull = () => viewer.classList.contains("full");
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && isFull()) setFull(false); });
+function wake() {
+  viewer.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => viewer.classList.add("idle"), 4000);
+}
+viewer.addEventListener("cancel", e => { if (isFull()) { e.preventDefault(); setFull(false); } });
+viewer.addEventListener("close", () => {
+  clearTimeout(slideTimer); clearTimeout(idleTimer);
+  playing = false;
+  if (isFull()) setFull(false);
+  $("stage").replaceChildren();
+  if (opener && opener.isConnected) opener.classList.contains("card") ? focusCard(opener) : opener.focus();
+});
+$("close").onclick = () => viewer.close();
+$("toggle").onclick = pressPlay;
+$("prev").onclick = () => show(current - 1);
+$("next").onclick = () => show(current + 1);
+$("speed").onclick = () => {
+  speed = speed % 3 + 1;
+  try { localStorage.setItem("speed", speed); } catch (e) {}
+  showSpeed();
+  schedule();
+};
+$("full").onclick = () => setFull(!isFull());
+$("stage").onclick = e => { wake(); if (e.target.tagName === "VIDEO") pressPlay(); };
+// click the bar to seek the video
+document.querySelector(".progress").onclick = e => {
+  const video = $("stage").querySelector("video");
+  if (!video || !video.duration) return;
+  const box = e.currentTarget.getBoundingClientRect();
+  video.currentTime = Math.min(Math.max((e.clientX - box.left) / box.width, 0), 1) * video.duration;
+};
+let mouseTimer;
+function hideMouseControls() {
+  // controls stay while the pointer rests on one
+  if (viewer.querySelector(".chrome:hover")) { mouseTimer = setTimeout(hideMouseControls, 3000); return; }
+  viewer.classList.remove("mouse");
+  if (isFull()) $("stage").focus();
+}
+viewer.addEventListener("pointermove", e => {
+  if (e.pointerType !== "mouse" || !isFull()) return;
+  viewer.classList.add("mouse");
+  clearTimeout(mouseTimer);
+  mouseTimer = setTimeout(hideMouseControls, 3000);
+});
+for (const type of ["pointermove", "pointerdown"]) viewer.addEventListener(type, wake);
+
+let touch;
+$("stage").addEventListener("touchstart", e => touch = e.touches.length === 1 ? e.touches[0] : null, {passive: true});
+$("stage").addEventListener("touchend", e => {
+  if (!touch) return;
+  const dx = e.changedTouches[0].clientX - touch.clientX, dy = e.changedTouches[0].clientY - touch.clientY;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) show(current + (dx < 0 ? 1 : -1));
+  touch = null;
+});
+
+function playerKeys(e) {
+  const hidden = viewer.classList.contains("idle");
+  wake();
+  const active = document.activeElement, stage = $("stage");
+  const controls = [...viewer.querySelectorAll(".controls button")];
+  const onStage = active === stage || !viewer.contains(active);
+  if (isFull() && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Escape")) { e.preventDefault(); return setFull(false); }
+  if (e.key === "Enter" && onStage) { e.preventDefault(); return pressPlay(); }
+  if (!e.key.startsWith("Arrow")) return;
+  e.preventDefault();
+  const dir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (onStage) {
+    if (dir) return show(current + dir);
+    return e.key === "ArrowDown" ? $("toggle").focus() : $("close").focus();
+  }
+  if (active.classList.contains("frame")) {
+    if (!dir) return $("toggle").focus();
+    const next = dir > 0 ? active.nextElementSibling : active.previousElementSibling;
+    if (next) { next.focus({preventScroll: true}); next.scrollIntoView({block: "nearest", inline: "center"}); growStrip(); }
+    return;
+  }
+  if (controls.includes(active)) {
+    if (dir) return controls[controls.indexOf(active) + dir]?.focus();
+    return e.key === "ArrowUp" ? stage.focus() : $("strip").querySelector("[aria-current]").focus({preventScroll: true});
+  }
+  if (e.key === "ArrowDown" || hidden) stage.focus();
+}
+
+addEventListener("keydown", e => {
+  // 461 = back on LG TVs; 10009 = back on Samsung TVs
+  const back = e.key === "Backspace" || e.key === "GoBack" || e.keyCode === 461 || e.keyCode === 10009;
+  const media_ = e.key === "MediaPlayPause" || e.key === "MediaPlay" || e.key === "MediaPause" || e.keyCode === 415 || e.keyCode === 19;
+  if (viewer.open) {
+    if (back) { e.preventDefault(); return isFull() ? setFull(false) : viewer.close(); }
+    if (media_) { e.preventDefault(); wake(); return pressPlay(); }
+    return playerKeys(e);
+  }
+  const typing = e.target.tagName === "INPUT";
+  if (!$("settings").hidden) {
+    if (back || e.key === "Escape") { e.preventDefault(); setMenu(false); return $("gear").focus(); }
+    if (e.key.startsWith("Arrow")) {
+      e.preventDefault();
+      const options = [...$("settings").querySelectorAll("button")].filter(b => b.offsetParent);
+      const step = e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 1;
+      options[(options.indexOf(document.activeElement) + step + options.length) % options.length].focus();
+    }
+    return;
+  }
+  if (typing) return;
+  if (media_) { e.preventDefault(); return theme === "cinema" ? watch() : explorerPlay(); }
+  if (back && location.hash.length > 1) { e.preventDefault(); return history.back(); }
+  if (theme !== "cinema") { if (e.key.startsWith("Arrow")) { e.preventDefault(); explorerMove(e.key); } return; }
+  // in the Cinema theme the gear sits above the top bar
+  if (document.activeElement === $("gear")) {
+    if (e.key === "ArrowDown") { e.preventDefault(); $("heroPlay").focus(); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); [...document.querySelectorAll(".top a")].pop().focus(); }
+    return;
+  }
+  if (e.key === "ArrowRight" && document.activeElement === [...document.querySelectorAll(".top a")].pop()) { e.preventDefault(); return $("gear").focus(); }
+  if (e.key.startsWith("Arrow")) { e.preventDefault(); browse(e.key); }
+});
+addEventListener("hashchange", () => { if (viewer.open) viewer.close(); load(); });
+load();
+</script>
+</body>
+</html>
