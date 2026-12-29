@@ -24,8 +24,10 @@ Then start a new Claude Code session and ask it to share your photo folder on yo
 ## Use by hand
 
 ```bash
-python3 scripts/server.py ~/Pictures/MyPhotos
+python3 scripts/server.py
 ```
+
+The first time, a window asks which folder has your photos, and the choice is remembered. Use `--choose` to pick another, or give the folder on the command line.
 
 Open the address it prints. The password is in the file it mentions.
 

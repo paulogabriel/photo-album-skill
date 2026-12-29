@@ -58,17 +58,54 @@ def secret_file(path, make):
     return path.read_text().strip()
 
 
+def data_home():
+    return Path(os.environ.get("ALBUM_DATA", "~/.photo-album")).expanduser().resolve()
+
+
+def refusal(folder):
+    """Why this folder cannot be shared, or None."""
+    path = Path(folder).expanduser().resolve()
+    if not path.is_dir():
+        return f"Folder not found: {path}"
+    user = Path.home().resolve()
+    if path == user or path in user.parents:
+        return "Choose a folder that only has photos, not your home folder or a whole disk."
+    return None
+
+
+def ask_folder():
+    """The macOS folder picker. None if the person cancels."""
+    script = 'POSIX path of (choose folder with prompt "Which folder has your photos?")'
+    picked = subprocess.run(["osascript", "-e", "activate", "-e", script], capture_output=True, text=True)
+    return picked.stdout.rstrip("\n") if picked.returncode == 0 else None
+
+
+def remembered_folder(choose=False):
+    """The folder picked before; asks when there is none, it is gone, or a change was requested."""
+    saved = data_home() / "folder.txt"
+    folder = saved.read_text().rstrip("\n") if saved.is_file() and not choose else ""
+    problem = refusal(folder) if folder else None
+    while not folder or problem:
+        if problem:
+            print(problem, flush=True)
+        folder = ask_folder()
+        if folder is None:
+            raise SystemExit("No folder chosen. Open the album again to choose one.")
+        problem = refusal(folder)
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    saved.parent.chmod(0o700)
+    saved.write_text(folder + "\n")
+    return folder
+
+
 def configure(folder, port, password=True):
     """Prepara a pasta de fotos, o diretório de dados e a senha."""
     global ROOT, DATA, CACHE, PASSWORD_FILE, PASSWORD, TOKEN, PORT, VIDEO_CACHE
+    if refusal(folder):
+        raise SystemExit(refusal(folder))
     ROOT = Path(folder).expanduser().resolve()
-    if not ROOT.is_dir():
-        raise SystemExit(f"Folder not found: {ROOT}")
-    user = Path.home().resolve()
-    if ROOT == user or ROOT in user.parents:
-        raise SystemExit("Choose a folder that only has photos, not your home folder or a whole disk.")
     PORT = port
-    home = Path(os.environ.get("ALBUM_DATA", "~/.photo-album")).expanduser().resolve()
+    home = data_home()
     DATA = home / hashlib.sha1(str(ROOT).encode()).hexdigest()[:12]
     CACHE = DATA / "cache"
     VIDEO_CACHE = CACHE / "videos"
@@ -619,16 +656,22 @@ def local_ip():
 
 def main():
     args = argparse.ArgumentParser(description="Photo album for your local network (read-only).")
-    args.add_argument("folder", help="folder with your photos")
+    args.add_argument("folder", nargs="?", help="folder with your photos; asked for and remembered if omitted")
+    args.add_argument("--choose", action="store_true", help="pick another folder")
     args.add_argument("--port", type=int, default=8080)
     args.add_argument("--no-password", action="store_true", help="anyone on the network will be able to see the photos")
     opts = args.parse_args()
-    configure(opts.folder, opts.port, not opts.no_password)
+    chosen_before = opts.folder is None or opts.choose
+    folder = remembered_folder(opts.choose) if chosen_before else opts.folder
+    configure(folder, opts.port, not opts.no_password)
     server = Server(("0.0.0.0", PORT), Handler)
     host = socket.gethostname().removesuffix(".local")
     print("\nAlbum is running. On a phone, tablet or TV (same Wi-Fi), open:\n")
     print(f"    http://{local_ip()}:{PORT}")
     print(f"    http://{host}.local:{PORT}\n")
+    print(f"Photos: {ROOT}")
+    if chosen_before:
+        print("To use another folder, close this window and run:  sh ~/Desktop/'Photo Album.command' --choose")
     print(f"Password: see the file {PASSWORD_FILE}" if PASSWORD else "NO PASSWORD: anyone on the network can see the photos.")
     print("To stop: Ctrl+C\n", flush=True)
     try:
