@@ -13,7 +13,13 @@ macOS, Python 3.9+, [Pillow](https://pypi.org/project/pillow/) and [ffmpeg](http
 
 ## Use as a Claude Code skill
 
-Clone this repository into `~/.claude/skills/photo-album`, then ask Claude to share your photo folder on your network.
+Clone this repository into your skills folder (the [GitHub CLI](https://cli.github.com) handles sign-in while the repository is private):
+
+```bash
+gh repo clone paulogabriel/photo-album-skill ~/.claude/skills/photo-album
+```
+
+Then start a new Claude Code session and ask it to share your photo folder on your network.
 
 ## Use by hand
 
