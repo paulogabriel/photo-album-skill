@@ -6,10 +6,15 @@ folder=$(cd "$1" && pwd)
 server=$(cd "$(dirname "$0")" && pwd)/server.py
 python=$(command -v python3)
 out="${2:-$HOME/Desktop}/Photo Album.command"
+# only what the server needs, not the whole PATH of whoever runs this script
+path="/usr/bin:/bin:/usr/sbin:/sbin"
+for tool in ffprobe ffmpeg; do
+  found=$(command -v "$tool") && path="$(dirname "$found"):$path"
+done
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 {
   printf '%s\n' '#!/bin/sh' \
-    "PATH=$(quote "$PATH"); export PATH" \
+    "PATH=$(quote "$path"); export PATH" \
     "# caffeinate keeps the Mac awake while the album is running" \
     "exec caffeinate -is $(quote "$python") $(quote "$server") $(quote "$folder")"
 } > "$out"
