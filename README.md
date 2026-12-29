@@ -39,6 +39,7 @@ Meant for a home network you trust.
 - The server only reads your files and does not follow links that lead outside the chosen folder.
 - **Traffic is plain HTTP.** Someone able to intercept your Wi-Fi could see the password and the photos, so do not use it on public or shared networks, and never expose it to the internet.
 - Everything in the chosen folder is visible after login, including PDFs.
+- Photos and videos are opened by Pillow, ffmpeg and macOS. Keep them updated (Pillow 12.2.0 or later), so that a booby-trapped file cannot use an old flaw.
 - To sign every device out, delete `session.key` in `~/.photo-album/<id>/` and restart.
 
 ## License

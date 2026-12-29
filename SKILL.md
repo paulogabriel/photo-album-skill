@@ -14,7 +14,7 @@ Reply in the user's language.
 1. **Ask which folder** holds the photos, unless the user already said. Never guess it, and do not list or open the photos yourself.
 2. **Check requirements** (macOS):
    - `python3 --version` (3.9 or newer)
-   - `python3 -c "import PIL"`; if it fails, offer `python3 -m pip install --user Pillow`
+   - `python3 -c "import PIL; print(PIL.__version__)"`; if it fails or is older than 12.2.0, offer `python3 -m pip install --user --upgrade Pillow`
    - `command -v ffmpeg ffprobe`; if missing, offer `brew install ffmpeg`. Without it photos work, videos do not.
 
    Ask before installing anything.

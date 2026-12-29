@@ -30,7 +30,8 @@ ROOT = DATA = CACHE = PASSWORD_FILE = None
 PORT = 8080
 
 # o conteúdo decide o formato, não a extensão: limita o que os leitores podem abrir
-IMAGE_FORMATS = ["JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "PSD", "MPO"]
+# PSD e TIFF ficam de fora de propósito: quem os converte é o sips, do macOS
+IMAGE_FORMATS = ["JPEG", "PNG", "WEBP", "GIF", "BMP", "MPO"]
 SAFE_INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
               "mov,mp4,m4a,3gp,3g2,mj2,avi,matroska,webm,mpeg,mpegts,mpegvideo,m4v"]
 # refuse images above 150 megapixels, which would take gigabytes of memory to decode
@@ -108,6 +109,10 @@ class Guard:
 GUARD = Guard()
 
 
+def inside(path, folder):
+    return folder.exists() and any(p.samefile(folder) for p in (path, *path.parents))
+
+
 def hidden(path):
     """True for what is never served: outside the folder, hidden files, the skill and its data."""
     try:
@@ -118,7 +123,8 @@ def hidden(path):
         return True
     if any(x.startswith(".") for x in real.relative_to(ROOT).parts):
         return True
-    return any(real == private or private in real.parents for private in (SKILL, DATA.parent))
+    # samefile, not text: macOS treats "Folder" and "FOLDER" as the same place
+    return any(inside(real, private) for private in (SKILL, DATA.parent))
 
 
 def kind(path):
