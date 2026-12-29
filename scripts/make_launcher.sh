@@ -5,6 +5,9 @@ set -eu
 folder=$(cd "$1" && pwd)
 server=$(cd "$(dirname "$0")" && pwd)/server.py
 python=$(command -v python3)
+# a Mac often has several Pythons: the launcher must use one that has Pillow
+"$python" -c 'import PIL' 2>/dev/null || {
+  echo "$python has no Pillow. Install it with: $python -m pip install --user Pillow" >&2; exit 1; }
 out="${2:-$HOME/Desktop}/Photo Album.command"
 # only what the server needs, not the whole PATH of whoever runs this script
 path="/usr/bin:/bin:/usr/sbin:/sbin"
