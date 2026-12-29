@@ -8,7 +8,6 @@ document.documentElement.lang = LOCALE;
 
 const PT = {
   "PHOTO ALBUM": "ÁLBUM DE FOTOS",
-  "Our Photos": "Nossas fotos",
   "Photo Album": "Álbum de Fotos",
   "Columns": "Colunas",
   "Explorer": "Explorador",

@@ -54,7 +54,7 @@ async function renderExplorer(path, parts, stillWanted) {
   const root = $("explorer"), isExplorer = theme === "explorer";
   view = savedView();
   columnView = null;
-  const name = parts.length ? parts[parts.length - 1] : t("Our Photos");
+  const name = parts.length ? parts[parts.length - 1] : t("Photo Album");
   let data = null, error = "";
   try {
     data = await list(path);
@@ -72,7 +72,7 @@ async function renderExplorer(path, parts, stillWanted) {
   const side = el("nav", {className: "side"},
     isExplorer ? null : el("div", {className: "dots", ariaHidden: "true"}, el("i"), el("i"), el("i")),
     isExplorer ? null : el("p", {textContent: t("Favorites")}),
-    link(t(isExplorer ? "Home" : "Our Photos"), "", icon("home")),
+    link(t(isExplorer ? "Home" : "Photo Album"), "", icon("home")),
     ...(sidebarDirs || []).map(d => link(d.name, d.path, isExplorer ? svgArt(FOLDER_ART.explorer) : icon("folder"))));
 
   const button = (label, art, onclick, extra = {}) => {
@@ -100,7 +100,7 @@ async function renderExplorer(path, parts, stillWanted) {
   const main = el("div", {className: "main" + (view === "details" ? " list" : "")});
 
   if (isExplorer) {
-    const address = el("div", {className: "address"}, el("a", {href: "#", textContent: t("Our Photos")}),
+    const address = el("div", {className: "address"}, el("a", {href: "#", textContent: t("Photo Album")}),
       ...parts.map((p, i) => el("a", {href: hashOf(parts.slice(0, i + 1).join("/")), textContent: p})));
     const up = button(t("Up one folder"), "up", () => location.hash = hashOf(parts.slice(0, -1).join("/")), {disabled: !parts.length});
     const tab = el("div", {className: "tab"}, svgArt(FOLDER_ART.explorer), el("span", {textContent: name}));
@@ -238,10 +238,10 @@ async function showColumns(main, parts, ui, stillWanted) {
     const names = path ? path.split("/") : [];
     explorerPath = path;
     explorerFiles = columns.find(c => c.path === path)?.data.files || [];
-    ui.title.textContent = names.length ? names[names.length - 1] : t("Our Photos");
+    ui.title.textContent = names.length ? names[names.length - 1] : t("Photo Album");
     ui.play.disabled = false;
     for (const a of ui.side.querySelectorAll("a")) a.classList.toggle("on", a.getAttribute("href") === hashOf(names[0] || ""));
-    pathbar.replaceChildren(el("a", {href: "#"}, svgArt(FOLDER_ART.columns), el("span", {textContent: t("Our Photos")})),
+    pathbar.replaceChildren(el("a", {href: "#"}, svgArt(FOLDER_ART.columns), el("span", {textContent: t("Photo Album")})),
       ...names.map((n, i) => el("a", {href: hashOf(names.slice(0, i + 1).join("/"))}, svgArt(FOLDER_ART.columns), el("span", {textContent: n}))),
       ...(file ? [el("span", {}, svgArt(FILE_ART), el("span", {textContent: file.name}))] : []));
     const address = location.pathname + location.search + (path ? hashOf(path) : "");

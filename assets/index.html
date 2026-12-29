@@ -365,7 +365,7 @@ async function load() {
   const mine = ++request;
   const path = decodeURIComponent(location.hash.slice(1));
   const parts = path ? path.split("/") : [];
-  const name = parts.length ? parts[parts.length - 1] : t("Our Photos");
+  const name = parts.length ? parts[parts.length - 1] : t("Photo Album");
   $("crumbs").replaceChildren(el("a", {href: "#", textContent: t("Home")}),
     ...parts.map((p, i) => el("a", {href: hashOf(parts.slice(0, i + 1).join("/")), textContent: p})));
 
