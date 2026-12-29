@@ -2,10 +2,16 @@
 
 A private web album for your home network. Point it at a folder of photos and videos and browse them on a TV, phone, tablet or computer connected to the same Wi-Fi. Nothing is uploaded, and your files are never changed.
 
+![Cinema theme: a large highlight photo above rows of collections](docs/cinema.jpg)
+
 - Three themes: **Cinema** (rows with a large highlight), **Columns** (column view with a preview pane) and **Explorer** (icons or details)
 - Full screen player with slideshow (1x, 2x, 3x), thumbnail strip and video playback
 - Works with a TV remote, mouse, keyboard and touch
 - English and Portuguese (Brazil)
+
+| Full screen player | Columns theme | Explorer theme |
+| --- | --- | --- |
+| ![Player with timeline and thumbnail strip](docs/player.jpg) | ![Column view with a preview pane](docs/columns.jpg) | ![Icon view of a folder](docs/explorer.jpg) |
 
 ## Requirements
 
@@ -13,10 +19,10 @@ macOS, Python 3.9+, [Pillow](https://pypi.org/project/pillow/) and [ffmpeg](http
 
 ## Use as a Claude Code skill
 
-Clone this repository into your skills folder (the [GitHub CLI](https://cli.github.com) handles sign-in while the repository is private):
+Clone this repository into your skills folder:
 
 ```bash
-gh repo clone paulogabriel/photo-album-skill ~/.claude/skills/photo-album
+git clone https://github.com/paulogabriel/photo-album-skill ~/.claude/skills/photo-album
 ```
 
 Then start a new Claude Code session and ask it to share your photo folder on your network.
@@ -53,3 +59,5 @@ Meant for a home network you trust.
 ## License
 
 MIT. The bundled Hanken Grotesk font is under the SIL Open Font License (`assets/OFL.txt`).
+
+The photos in the screenshots are from [Unsplash](https://unsplash.com), under the [Unsplash License](https://unsplash.com/license).
