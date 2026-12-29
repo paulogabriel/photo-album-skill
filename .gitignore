@@ -11,3 +11,8 @@ password.txt
 *.cr2
 *.psd
 *.heic
+# screenshots made with stock photos, the only pictures allowed in the repository
+!docs/cinema.jpg
+!docs/player.jpg
+!docs/columns.jpg
+!docs/explorer.jpg
